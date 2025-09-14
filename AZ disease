@@ -1,0 +1,1301 @@
+!pip install datasets
+
+from datasets import load_dataset
+
+# Load dataset
+dataset = load_dataset("Falah/Alzheimer_MRI")
+
+# Check structure
+print(dataset)
+
+# Save images locally (optional)
+for i, example in enumerate(dataset["train"]):
+    img = example["image"]  # This is a PIL image
+    label = example["label"]
+    img.save(f"alzheimers_dataset/{label}_{i}.jpg")
+--------------------------------------------
+/usr/local/lib/python3.12/dist-packages/huggingface_hub/utils/_auth.py:94: UserWarning: 
+The secret `HF_TOKEN` does not exist in your Colab secrets.
+To authenticate with the Hugging Face Hub, create a token in your settings tab (https://huggingface.co/settings/tokens), set it as secret in your Google Colab and restart your session.
+You will be able to reuse this secret in all of your notebooks.
+Please note that authentication is recommended but still optional to access public models or datasets.
+  warnings.warn(
+README.md: 
+ 2.13k/? [00:00<00:00, 142kB/s]
+data/train-00000-of-00001-c08a401c53fe53(…): 100%
+ 22.6M/22.6M [00:01<00:00, 17.1MB/s]
+data/test-00000-of-00001-44110b9df98c558(…): 100%
+ 5.65M/5.65M [00:00<00:00, 18.1MB/s]
+Generating train split: 100%
+ 5120/5120 [00:00<00:00, 7572.68 examples/s]
+Generating test split: 100%
+ 1280/1280 [00:00<00:00, 25278.79 examples/s]
+DatasetDict({
+    train: Dataset({
+        features: ['image', 'label'],
+        num_rows: 5120
+    })
+    test: Dataset({
+        features: ['image', 'label'],
+        num_rows: 1280
+    })
+})
+----------------------------------------
+from datasets import load_dataset
+import os
+
+# 1) Load dataset
+dataset = load_dataset("Falah/Alzheimer_MRI")
+
+# 2) Function to save split
+def save_split(split_name):
+    split = dataset[split_name]
+    for i, example in enumerate(split):
+        img = example["image"]   # PIL Image
+        label = example["label"]
+        label_name = split.features["label"].int2str(label)
+
+        out_dir = f"alzheimers_dataset/{split_name}/{label_name}"
+        os.makedirs(out_dir, exist_ok=True)
+
+        img.save(f"{out_dir}/{i}.jpg")
+
+    print(f"{split_name} saved ✅")
+
+# 3) Save train & test
+save_split("train")
+save_split("test")
+-----------------------------------------
+train saved ✅
+test saved ✅
+-------------------------------
+from datasets import load_dataset
+import os
+
+# 1) Load dataset from HuggingFace
+dataset = load_dataset("Falah/Alzheimer_MRI")
+
+# 2) Function to save split into folders
+def save_split(split_name):
+    split = dataset[split_name]
+    for i, example in enumerate(split):
+        img = example["image"]   # PIL Image
+        label = example["label"]
+        label_name = split.features["label"].int2str(label)
+
+        out_dir = f"/content/alzheimers_dataset/{split_name}/{label_name}"
+        os.makedirs(out_dir, exist_ok=True)
+
+        img.save(f"{out_dir}/{i}.jpg")
+
+    print(f"{split_name} saved ✅")
+
+# 3) Save train & test
+save_split("train")
+save_split("test")
+--------------------------------------------
+README.md: 
+ 2.13k/? [00:00<00:00, 138kB/s]
+data/train-00000-of-00001-c08a401c53fe53(…): 100%
+ 22.6M/22.6M [00:00<00:00, 28.3MB/s]
+data/test-00000-of-00001-44110b9df98c558(…): 100%
+ 5.65M/5.65M [00:00<00:00, 25.9MB/s]
+Generating train split: 100%
+ 5120/5120 [00:00<00:00, 47857.24 examples/s]
+Generating test split: 100%
+ 1280/1280 [00:00<00:00, 45102.32 examples/s]
+train saved ✅
+test saved ✅
+-----------------------------------------------
+# ====================================================
+# Alzheimer’s MRI Classification with CoAtNet (timm)
+# ====================================================
+
+import os
+import time
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
+from torchvision import transforms, datasets
+import timm
+from tqdm import tqdm
+
+# ---------- CONFIG ----------
+DATA_ROOT = "/content/alzheimers_dataset"   # dataset folder
+TRAIN_DIR = os.path.join(DATA_ROOT, "train")
+TEST_DIR  = os.path.join(DATA_ROOT, "test")
+
+IMG_SIZE = 224
+BATCH_SIZE = 16
+NUM_EPOCHS = 20
+LR = 2e-4
+WEIGHT_DECAY = 1e-4
+NUM_WORKERS = 2
+MODEL_NAME = "coatnet_0_rw_224"   # choose coatnet/coat variant from timm
+CHECKPOINT_DIR = "/content/checkpoints"
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+os.makedirs(CHECKPOINT_DIR, exist_ok=True)
+
+# ---------- DATA ----------
+train_transforms = transforms.Compose([
+    transforms.RandomResizedCrop(IMG_SIZE, scale=(0.75, 1.0)),
+    transforms.RandomHorizontalFlip(),
+    transforms.ColorJitter(0.1, 0.1, 0.1, 0.0),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+])
+
+test_transforms = transforms.Compose([
+    transforms.Resize(int(IMG_SIZE*1.14)),
+    transforms.CenterCrop(IMG_SIZE),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+])
+
+train_dataset = datasets.ImageFolder(TRAIN_DIR, transform=train_transforms)
+test_dataset  = datasets.ImageFolder(TEST_DIR,  transform=test_transforms)
+
+num_classes = len(train_dataset.classes)
+print("Classes:", train_dataset.classes, " Num classes:", num_classes)
+
+train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True,
+                          num_workers=NUM_WORKERS, pin_memory=True)
+test_loader  = DataLoader(test_dataset,  batch_size=BATCH_SIZE, shuffle=False,
+                          num_workers=NUM_WORKERS, pin_memory=True)
+
+# ---------- MODEL ----------
+model = timm.create_model(MODEL_NAME, pretrained=True, num_classes=num_classes)
+model.to(DEVICE)
+
+def count_params(m):
+    return sum(p.numel() for p in m.parameters() if p.requires_grad)
+print(f"Model: {MODEL_NAME}, params (trainable): {count_params(model):,}")
+
+# ---------- LOSS & OPT ----------
+criterion = nn.CrossEntropyLoss()
+optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
+scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=7, gamma=0.1)
+
+# ---------- TRAIN/VAL FUNCTIONS ----------
+def train_one_epoch(epoch):
+    model.train()
+    running_loss, running_correct, total = 0.0, 0, 0
+    pbar = tqdm(train_loader, desc=f"Epoch {epoch} [train]")
+    for images, labels in pbar:
+        images, labels = images.to(DEVICE), labels.to(DEVICE)
+
+        optimizer.zero_grad()
+        outputs = model(images)
+        loss = criterion(outputs, labels)
+        loss.backward()
+        optimizer.step()
+
+        running_loss += loss.item() * images.size(0)
+        preds = outputs.argmax(dim=1)
+        running_correct += (preds == labels).sum().item()
+        total += images.size(0)
+
+        pbar.set_postfix(loss=f"{running_loss/total:.4f}", acc=f"{running_correct/total:.4f}")
+
+    return running_loss / total, running_correct / total
+
+def evaluate(epoch, loader):
+    model.eval()
+    running_loss, running_correct, total = 0.0, 0, 0
+    with torch.no_grad():
+        pbar = tqdm(loader, desc=f"Epoch {epoch} [eval]")
+        for images, labels in pbar:
+            images, labels = images.to(DEVICE), labels.to(DEVICE)
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+            running_loss += loss.item() * images.size(0)
+            preds = outputs.argmax(dim=1)
+            running_correct += (preds == labels).sum().item()
+            total += images.size(0)
+
+            pbar.set_postfix(loss=f"{running_loss/total:.4f}", acc=f"{running_correct/total:.4f}")
+
+    return running_loss / total, running_correct / total
+
+# ---------- TRAIN LOOP ----------
+best_acc = 0.0
+start_time = time.time()
+
+for epoch in range(1, NUM_EPOCHS + 1):
+    train_loss, train_acc = train_one_epoch(epoch)
+    val_loss, val_acc = evaluate(epoch, test_loader)
+    scheduler.step()
+
+    print(f"Epoch {epoch} summary: "
+          f"train_loss={train_loss:.4f}, train_acc={train_acc:.4f}; "
+          f"val_loss={val_loss:.4f}, val_acc={val_acc:.4f}")
+
+    if val_acc > best_acc:
+        best_acc = val_acc
+        ckpt_path = os.path.join(
+            CHECKPOINT_DIR, f"best_{MODEL_NAME}_epoch{epoch}_acc{best_acc:.4f}.pth")
+        torch.save({
+            "epoch": epoch,
+            "model_state": model.state_dict(),
+            "optimizer_state": optimizer.state_dict(),
+            "best_acc": best_acc,
+            "classes": train_dataset.classes
+        }, ckpt_path)
+        print(f"✅ Saved best checkpoint: {ckpt_path}")
+
+elapsed = time.time() - start_time
+print(f"Training finished in {elapsed/60:.2f} minutes. Best val acc: {best_acc:.4f}")
+---------------------------------------
+poch 16 [train]: 100%|██████████| 320/320 [01:21<00:00,  3.93it/s, acc=0.9271, loss=0.1988]
+Epoch 16 [eval]: 100%|██████████| 80/80 [00:06<00:00, 12.16it/s, acc=0.8812, loss=0.3125]
+Epoch 16 summary: train_loss=0.1988, train_acc=0.9271; val_loss=0.3125, val_acc=0.8812
+✅ Saved best checkpoint: /content/checkpoints/best_coatnet_0_rw_224_epoch16_acc0.8812.pth
+Epoch 17 [train]: 100%|██████████| 320/320 [01:21<00:00,  3.92it/s, acc=0.9279, loss=0.1978]
+Epoch 17 [eval]: 100%|██████████| 80/80 [00:06<00:00, 12.40it/s, acc=0.8844, loss=0.3079]
+Epoch 17 summary: train_loss=0.1978, train_acc=0.9279; val_loss=0.3079, val_acc=0.8844
+✅ Saved best checkpoint: /content/checkpoints/best_coatnet_0_rw_224_epoch17_acc0.8844.pth
+Epoch 18 [train]: 100%|██████████| 320/320 [01:21<00:00,  3.91it/s, acc=0.9283, loss=0.1894]
+Epoch 18 [eval]: 100%|██████████| 80/80 [00:06<00:00, 12.34it/s, acc=0.8891, loss=0.3041]
+Epoch 18 summary: train_loss=0.1894, train_acc=0.9283; val_loss=0.3041, val_acc=0.8891
+✅ Saved best checkpoint: /content/checkpoints/best_coatnet_0_rw_224_epoch18_acc0.8891.pth
+Epoch 19 [train]: 100%|██████████| 320/320 [01:21<00:00,  3.92it/s, acc=0.9277, loss=0.1871]
+Epoch 19 [eval]: 100%|██████████| 80/80 [00:06<00:00, 12.06it/s, acc=0.8914, loss=0.2968]
+Epoch 19 summary: train_loss=0.1871, train_acc=0.9277; val_loss=0.2968, val_acc=0.8914
+✅ Saved best checkpoint: /content/checkpoints/best_coatnet_0_rw_224_epoch19_acc0.8914.pth
+Epoch 20 [train]: 100%|██████████| 320/320 [01:21<00:00,  3.91it/s, acc=0.9338, loss=0.1838]
+Epoch 20 [eval]: 100%|██████████| 80/80 [00:06<00:00, 12.15it/s, acc=0.8906, loss=0.2979]Epoch 20 summary: train_loss=0.1838, train_acc=0.9338; val_loss=0.2979, val_acc=0.8906
+Training finished in 29.47 minutes. Best val acc: 0.8914
+------------------------------------------------------
+import torch
+from torchvision import transforms
+from PIL import Image
+
+# ---------- LOAD BEST CHECKPOINT ----------
+ckpt_path = "/content/checkpoints/best_coatnet_0_rw_224_epoch19_acc0.8914.pth"  # best model
+
+checkpoint = torch.load(ckpt_path, map_location=DEVICE)
+model.load_state_dict(checkpoint["model_state"])
+model.eval()
+
+class_names = checkpoint["classes"]
+print("Loaded checkpoint from epoch:", checkpoint["epoch"])
+print("Best Val Accuracy:", checkpoint["best_acc"])
+print("Classes:", class_names)
+
+# ---------- INFERENCE FUNCTION ----------
+def predict_image(img_path):
+    transform = transforms.Compose([
+        transforms.Resize(int(IMG_SIZE*1.14)),
+        transforms.CenterCrop(IMG_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+    ])
+
+    img = Image.open(img_path).convert("RGB")
+    img_t = transform(img).unsqueeze(0).to(DEVICE)
+
+    with torch.no_grad():
+        outputs = model(img_t)
+        probs = torch.softmax(outputs, dim=1)
+        pred_class = probs.argmax(dim=1).item()
+        confidence = probs[0][pred_class].item()
+
+    return class_names[pred_class], confidence
+
+# ---------- TEST INFERENCE ----------
+test_img = "/content/alzheimers_dataset/test/Moderate_Demented/1133.jpg"  # change path as neededtest_img = "/content/alzheimers_dataset/test/Moderate_Demented/1133.jpg"
+
+pred_label, conf = predict_image(test_img)
+print(f"Prediction: {pred_label} ({conf*100:.2f}% confidence)")
+--------------------------------------------------
+Loaded checkpoint from epoch: 19
+Best Val Accuracy: 0.89140625
+Classes: ['Mild_Demented', 'Moderate_Demented', 'Non_Demented', 'Very_Mild_Demented']
+Prediction: Mild_Demented (60.33% confidence)
+-----------------------------------------------
+import os
+import torch
+from torchvision import transforms
+from PIL import Image
+
+# ---------- INFERENCE FUNCTION ----------
+def predict_image(img_path):
+    transform = transforms.Compose([
+        transforms.Resize(int(IMG_SIZE*1.14)),
+        transforms.CenterCrop(IMG_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+    ])
+
+    img = Image.open(img_path).convert("RGB")
+    img_t = transform(img).unsqueeze(0).to(DEVICE)
+
+    with torch.no_grad():
+        outputs = model(img_t)
+        probs = torch.softmax(outputs, dim=1)
+        pred_class = probs.argmax(dim=1).item()
+        confidence = probs[0][pred_class].item()
+
+    return class_names[pred_class], confidence
+
+# ---------- PREDICT FULL FOLDER ----------
+def predict_folder(folder_path):
+    results = []
+    for file_name in os.listdir(folder_path):
+        if file_name.lower().endswith((".jpg", ".jpeg", ".png")):  # only images
+            img_path = os.path.join(folder_path, file_name)
+            pred_label, conf = predict_image(img_path)
+            results.append((file_name, pred_label, conf))
+            print(f"{file_name}: {pred_label} ({conf*100:.2f}% confidence)")
+    return results
+
+# Example usage
+folder_path = "/content/alzheimers_dataset/test/Mild_Demented"
+results = predict_folder(folder_path)
+-----------------------------------------
+: Mild_Demented (74.02% confidence)
+1079.jpg: Mild_Demented (83.27% confidence)
+469.jpg: Very_Mild_Demented (56.60% confidence)
+858.jpg: Mild_Demented (99.13% confidence)
+345.jpg: Mild_Demented (88.55% confidence)
+1016.jpg: Very_Mild_Demented (79.96% confidence)
+599.jpg: Mild_Demented (96.34% confidence)
+127.jpg: Mild_Demented (72.11% confidence)
+162.jpg: Mild_Demented (95.33% confidence)
+343.jpg: Mild_Demented (77.16% confidence)
+1264.jpg: Mild_Demented (89.23% confidence)
+536.jpg: Very_Mild_Demented (93.17% confidence)
+1009.jpg: Very_Mild_Demented (82.20% confidence)
+401.jpg: Mild_Demented (82.36% confidence)
+969.jpg: Moderate_Demented (76.18% confidence)
+1238.jpg: Mild_Demented (100.00% confidence)
+87.jpg: Mild_Demented (95.87% confidence)
+304.jpg: Mild_Demented (99.78% confidence)
+174.jpg: Mild_Demented (63.59% confidence)
+335.jpg: Mild_Demented (52.78% confidence)
+114.jpg: Mild_Demented (99.98% confidence)
+377.jpg: Mild_Demented (93.64% confidence)
+207.jpg: Mild_Demented (99.99% confidence)
+894.jpg: Mild_Demented (100.00% confidence)
+----------------------------------------------------------
+import os
+from collections import Counter
+
+# ---------- COUNT IMAGES IN FOLDER ----------
+folder_path = "/content/alzheimers_dataset/test/Mild_Demented"
+total_images = len([f for f in os.listdir(folder_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))])
+print("Total images in Mild_Demented:", total_images)
+
+# ---------- RUN PREDICTIONS ----------
+results = predict_folder(folder_path)
+
+# ---------- COUNT PREDICTIONS ----------
+pred_classes = [pred for (_, pred, _) in results]
+counts = Counter(pred_classes)
+
+print("\nPrediction Summary:")
+for cls, count in counts.items():
+    print(f"{cls}: {count}")
+-------------------------------------------------
+1264.jpg: Mild_Demented (89.23% confidence)
+536.jpg: Very_Mild_Demented (93.17% confidence)
+1009.jpg: Very_Mild_Demented (82.20% confidence)
+401.jpg: Mild_Demented (82.36% confidence)
+969.jpg: Moderate_Demented (76.18% confidence)
+1238.jpg: Mild_Demented (100.00% confidence)
+87.jpg: Mild_Demented (95.87% confidence)
+304.jpg: Mild_Demented (99.78% confidence)
+174.jpg: Mild_Demented (63.59% confidence)
+335.jpg: Mild_Demented (52.78% confidence)
+114.jpg: Mild_Demented (99.98% confidence)
+377.jpg: Mild_Demented (93.64% confidence)
+207.jpg: Mild_Demented (99.99% confidence)
+894.jpg: Mild_Demented (100.00% confidence)
+
+Prediction Summary:
+Mild_Demented: 128
+Very_Mild_Demented: 32
+Non_Demented: 8
+Moderate_Demented: 4
+----------------------------------------
+import os
+from collections import Counter
+
+# ---------- COUNT IMAGES IN FOLDER ----------
+folder_path = "/content/alzheimers_dataset/test/Moderate_Demented"
+total_images = len([f for f in os.listdir(folder_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))])
+print("Total images in Mild_Demented:", total_images)
+
+# ---------- RUN PREDICTIONS ----------
+results = predict_folder(folder_path)
+
+# ---------- COUNT PREDICTIONS ----------
+pred_classes = [pred for (_, pred, _) in results]
+counts = Counter(pred_classes)
+
+print("\nPrediction Summary:")
+for cls, count in counts.items():
+    print(f"{cls}: {count}")
+---------------------------------------------
+5.jpg: Moderate_Demented (69.75% confidence)
+1133.jpg: Mild_Demented (60.33% confidence)
+1216.jpg: Moderate_Demented (72.56% confidence)
+496.jpg: Mild_Demented (93.83% confidence)
+840.jpg: Mild_Demented (65.60% confidence)
+139.jpg: Mild_Demented (53.85% confidence)
+250.jpg: Very_Mild_Demented (62.22% confidence)
+306.jpg: Mild_Demented (64.79% confidence)
+476.jpg: Moderate_Demented (84.72% confidence)
+
+Prediction Summary:
+Mild_Demented: 8
+Moderate_Demented: 6
+Very_Mild_Demented: 1
+----------------------------------
+import os
+from collections import Counter
+
+# ---------- COUNT IMAGES IN FOLDER ----------
+folder_path = "/content/alzheimers_dataset/test/Non_Demented"
+total_images = len([f for f in os.listdir(folder_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))])
+print("Total images in Mild_Demented:", total_images)
+
+# ---------- RUN PREDICTIONS ----------
+results = predict_folder(folder_path)
+
+# ---------- COUNT PREDICTIONS ----------
+pred_classes = [pred for (_, pred, _) in results]
+counts = Counter(pred_classes)
+
+print("\nPrediction Summary:")
+for cls, count in counts.items():
+    print(f"{cls}: {count}")
+---------------------------------------------
+77.jpg: Non_Demented (100.00% confidence)
+143.jpg: Non_Demented (100.00% confidence)
+478.jpg: Non_Demented (85.60% confidence)
+427.jpg: Non_Demented (96.42% confidence)
+708.jpg: Non_Demented (100.00% confidence)
+82.jpg: Non_Demented (92.94% confidence)
+369.jpg: Non_Demented (95.74% confidence)
+719.jpg: Non_Demented (81.01% confidence)
+861.jpg: Non_Demented (75.21% confidence)
+1162.jpg: Non_Demented (79.94% confidence)
+1091.jpg: Non_Demented (99.66% confidence)
+739.jpg: Non_Demented (94.37% confidence)
+905.jpg: Non_Demented (100.00% confidence)
+
+Prediction Summary:
+Non_Demented: 603
+Very_Mild_Demented: 28
+Mild_Demented: 3
+-------------------------------------------
+import os
+from collections import Counter
+
+# ---------- COUNT IMAGES IN FOLDER ----------
+folder_path = "/content/alzheimers_dataset/test/Very_Mild_Demented"
+total_images = len([f for f in os.listdir(folder_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))])
+print("Total images in Mild_Demented:", total_images)
+
+# ---------- RUN PREDICTIONS ----------
+results = predict_folder(folder_path)
+
+# ---------- COUNT PREDICTIONS ----------
+pred_classes = [pred for (_, pred, _) in results]
+counts = Counter(pred_classes)
+
+print("\nPrediction Summary:")
+for cls, count in counts.items():
+    print(f"{cls}: {count}")
+-------------------------------------------------------------
+Total images in Mild_Demented: 459
+471.jpg: Very_Mild_Demented (87.99% confidence)
+754.jpg: Very_Mild_Demented (90.95% confidence)
+1160.jpg: Very_Mild_Demented (99.37% confidence)
+952.jpg: Very_Mild_Demented (99.95% confidence)
+556.jpg: Very_Mild_Demented (98.59% confidence)
+751.jpg: Very_Mild_Demented (67.63% confidence)
+288.jpg: Very_Mild_Demented (99.71% confidence)
+906.jpg: Very_Mild_Demented (98.22% confidence)
+495.jpg: Very_Mild_Demented (99.85% confidence)
+1043.jpg: Very_Mild_Demented (99.10% confidence)
+737.jpg: Very_Mild_Demented (75.98% confidence)
+52.jpg: Very_Mild_Demented (99.47% confidence)
+977.jpg: Mild_Demented (65.71% confidence)
+593.jpg: Non_Demented (78.43% confidence)
+792.jpg: Very_Mild_Demented (86.12% confidence)
+1083.jpg: Very_Mild_Demented (73.05% confidence)
+34.jpg: Very_Mild_Demented (99.99% confidence)
+160.jpg: Very_Mild_Demented (98.19% confidence)
+699.jpg: Very_Mild_Demented (77.76% confidence)
+53.jpg: Very_Mild_Demented (97.46% confidence)
+238.jpg: Very_Mild_Demented (94.73% confidence)
+735.jpg: Very_Mild_Demented (72.09% confidence)
+1179.jpg: Very_Mild_Demented (91.61% confidence)
+1017.jpg: Very_Mild_Demented (64.90% confidence)
+313.jpg: Very_Mild_Demented (99.23% confidence)
+571.jpg: Very_Mild_Demented (82.25% confidence)
+777.jpg: Very_Mild_Demented (89.23% confidence)
+667.jpg: Very_Mild_Demented (95.19% confidence)
+1123.jpg: Very_Mild_Demented (99.01% confidence)
+311.jpg: Very_Mild_Demented (99.75% confidence)
+538.jpg: Very_Mild_Demented (99.45% confidence)
+1114.jpg: Very_Mild_Demented (64.80% confidence)
+349.jpg: Very_Mild_Demented (53.49% confidence)
+461.jpg: Very_Mild_Demented (99.65% confidence)
+281.jpg: Non_Demented (69.43% confidence)
+294.jpg: Very_Mild_Demented (94.73% confidence)
+318.jpg: Very_Mild_Demented (99.76% confidence)
+748.jpg: Very_Mild_Demented (69.42% confidence)
+231.jpg: Very_Mild_Demented (99.11% confidence)
+544.jpg: Very_Mild_Demented (73.52% confidence)
+673.jpg: Very_Mild_Demented (96.84% confidence)
+137.jpg: Non_Demented (80.25% confidence)
+679.jpg: Non_Demented (54.33% confidence)
+440.jpg: Very_Mild_Demented (93.90% confidence)
+690.jpg: Very_Mild_Demented (95.29% confidence)
+967.jpg: Very_Mild_Demented (99.74% confidence)
+600.jpg: Very_Mild_Demented (68.77% confidence)
+303.jpg: Very_Mild_Demented (97.46% confidence)
+606.jpg: Non_Demented (69.60% confidence)
+773.jpg: Very_Mild_Demented (97.81% confidence)
+419.jpg: Very_Mild_Demented (88.58% confidence)
+172.jpg: Very_Mild_Demented (99.86% confidence)
+1130.jpg: Very_Mild_Demented (66.40% confidence)
+1023.jpg: Very_Mild_Demented (92.37% confidence)
+636.jpg: Non_Demented (86.21% confidence)
+339.jpg: Very_Mild_Demented (79.62% confidence)
+1044.jpg: Non_Demented (76.44% confidence)
+1125.jpg: Very_Mild_Demented (94.20% confidence)
+823.jpg: Very_Mild_Demented (63.17% confidence)
+888.jpg: Very_Mild_Demented (99.58% confidence)
+842.jpg: Very_Mild_Demented (88.67% confidence)
+351.jpg: Very_Mild_Demented (98.28% confidence)
+733.jpg: Non_Demented (53.93% confidence)
+21.jpg: Very_Mild_Demented (97.43% confidence)
+425.jpg: Very_Mild_Demented (86.40% confidence)
+67.jpg: Very_Mild_Demented (99.74% confidence)
+995.jpg: Very_Mild_Demented (97.79% confidence)
+586.jpg: Very_Mild_Demented (94.37% confidence)
+1142.jpg: Very_Mild_Demented (72.16% confidence)
+757.jpg: Very_Mild_Demented (59.45% confidence)
+83.jpg: Very_Mild_Demented (99.57% confidence)
+864.jpg: Very_Mild_Demented (83.70% confidence)
+177.jpg: Very_Mild_Demented (97.44% confidence)
+732.jpg: Very_Mild_Demented (99.43% confidence)
+344.jpg: Very_Mild_Demented (97.10% confidence)
+1094.jpg: Very_Mild_Demented (64.17% confidence)
+149.jpg: Very_Mild_Demented (96.11% confidence)
+1056.jpg: Very_Mild_Demented (99.97% confidence)
+268.jpg: Very_Mild_Demented (99.79% confidence)
+196.jpg: Very_Mild_Demented (99.82% confidence)
+180.jpg: Very_Mild_Demented (99.82% confidence)
+1107.jpg: Very_Mild_Demented (99.73% confidence)
+551.jpg: Non_Demented (96.79% confidence)
+1236.jpg: Non_Demented (63.69% confidence)
+1141.jpg: Very_Mild_Demented (92.32% confidence)
+392.jpg: Non_Demented (94.51% confidence)
+90.jpg: Very_Mild_Demented (99.73% confidence)
+221.jpg: Very_Mild_Demented (67.03% confidence)
+1226.jpg: Very_Mild_Demented (96.09% confidence)
+1089.jpg: Very_Mild_Demented (94.16% confidence)
+418.jpg: Very_Mild_Demented (92.22% confidence)
+301.jpg: Very_Mild_Demented (99.33% confidence)
+767.jpg: Very_Mild_Demented (99.70% confidence)
+925.jpg: Very_Mild_Demented (83.11% confidence)
+848.jpg: Very_Mild_Demented (75.66% confidence)
+368.jpg: Very_Mild_Demented (61.53% confidence)
+39.jpg: Very_Mild_Demented (92.32% confidence)
+358.jpg: Very_Mild_Demented (99.88% confidence)
+521.jpg: Very_Mild_Demented (99.46% confidence)
+1072.jpg: Very_Mild_Demented (93.98% confidence)
+830.jpg: Very_Mild_Demented (99.56% confidence)
+650.jpg: Very_Mild_Demented (95.34% confidence)
+16.jpg: Very_Mild_Demented (87.03% confidence)
+731.jpg: Very_Mild_Demented (99.76% confidence)
+1146.jpg: Very_Mild_Demented (51.79% confidence)
+150.jpg: Very_Mild_Demented (99.16% confidence)
+956.jpg: Very_Mild_Demented (91.10% confidence)
+457.jpg: Very_Mild_Demented (98.84% confidence)
+1239.jpg: Very_Mild_Demented (98.48% confidence)
+415.jpg: Very_Mild_Demented (98.49% confidence)
+1150.jpg: Very_Mild_Demented (98.53% confidence)
+1118.jpg: Non_Demented (47.71% confidence)
+1174.jpg: Very_Mild_Demented (96.87% confidence)
+314.jpg: Very_Mild_Demented (87.86% confidence)
+1037.jpg: Very_Mild_Demented (97.36% confidence)
+216.jpg: Very_Mild_Demented (99.82% confidence)
+1055.jpg: Non_Demented (56.32% confidence)
+355.jpg: Very_Mild_Demented (85.34% confidence)
+964.jpg: Very_Mild_Demented (71.14% confidence)
+598.jpg: Non_Demented (71.76% confidence)
+247.jpg: Very_Mild_Demented (97.11% confidence)
+1189.jpg: Very_Mild_Demented (99.70% confidence)
+315.jpg: Very_Mild_Demented (92.56% confidence)
+189.jpg: Very_Mild_Demented (88.37% confidence)
+1156.jpg: Very_Mild_Demented (99.94% confidence)
+578.jpg: Very_Mild_Demented (87.27% confidence)
+1247.jpg: Very_Mild_Demented (68.33% confidence)
+975.jpg: Very_Mild_Demented (93.30% confidence)
+788.jpg: Very_Mild_Demented (99.91% confidence)
+891.jpg: Very_Mild_Demented (55.92% confidence)
+1170.jpg: Very_Mild_Demented (89.79% confidence)
+1143.jpg: Very_Mild_Demented (97.49% confidence)
+697.jpg: Very_Mild_Demented (97.41% confidence)
+552.jpg: Very_Mild_Demented (95.10% confidence)
+453.jpg: Very_Mild_Demented (99.79% confidence)
+616.jpg: Very_Mild_Demented (99.64% confidence)
+375.jpg: Very_Mild_Demented (99.68% confidence)
+815.jpg: Very_Mild_Demented (96.85% confidence)
+587.jpg: Very_Mild_Demented (99.60% confidence)
+656.jpg: Very_Mild_Demented (99.98% confidence)
+1275.jpg: Very_Mild_Demented (99.39% confidence)
+1269.jpg: Very_Mild_Demented (96.16% confidence)
+138.jpg: Very_Mild_Demented (99.98% confidence)
+895.jpg: Non_Demented (71.72% confidence)
+353.jpg: Non_Demented (65.94% confidence)
+361.jpg: Very_Mild_Demented (98.87% confidence)
+19.jpg: Very_Mild_Demented (99.63% confidence)
+330.jpg: Very_Mild_Demented (78.12% confidence)
+729.jpg: Very_Mild_Demented (97.25% confidence)
+225.jpg: Very_Mild_Demented (77.90% confidence)
+278.jpg: Very_Mild_Demented (58.76% confidence)
+831.jpg: Very_Mild_Demented (99.87% confidence)
+1220.jpg: Very_Mild_Demented (96.68% confidence)
+659.jpg: Very_Mild_Demented (95.16% confidence)
+146.jpg: Very_Mild_Demented (77.87% confidence)
+1259.jpg: Very_Mild_Demented (96.94% confidence)
+747.jpg: Very_Mild_Demented (99.92% confidence)
+1064.jpg: Very_Mild_Demented (99.57% confidence)
+1124.jpg: Very_Mild_Demented (99.14% confidence)
+1167.jpg: Non_Demented (66.86% confidence)
+903.jpg: Very_Mild_Demented (75.18% confidence)
+86.jpg: Very_Mild_Demented (93.28% confidence)
+639.jpg: Very_Mild_Demented (99.75% confidence)
+274.jpg: Non_Demented (72.99% confidence)
+1076.jpg: Very_Mild_Demented (95.72% confidence)
+1205.jpg: Non_Demented (96.43% confidence)
+1088.jpg: Very_Mild_Demented (76.09% confidence)
+466.jpg: Mild_Demented (45.58% confidence)
+1242.jpg: Very_Mild_Demented (96.63% confidence)
+285.jpg: Very_Mild_Demented (71.70% confidence)
+827.jpg: Non_Demented (88.20% confidence)
+621.jpg: Very_Mild_Demented (99.83% confidence)
+960.jpg: Very_Mild_Demented (84.95% confidence)
+875.jpg: Very_Mild_Demented (95.19% confidence)
+677.jpg: Very_Mild_Demented (53.26% confidence)
+1075.jpg: Very_Mild_Demented (99.72% confidence)
+449.jpg: Very_Mild_Demented (98.07% confidence)
+752.jpg: Very_Mild_Demented (96.13% confidence)
+1070.jpg: Very_Mild_Demented (70.29% confidence)
+110.jpg: Very_Mild_Demented (94.72% confidence)
+199.jpg: Very_Mild_Demented (97.13% confidence)
+890.jpg: Very_Mild_Demented (99.82% confidence)
+513.jpg: Non_Demented (96.34% confidence)
+589.jpg: Very_Mild_Demented (99.44% confidence)
+396.jpg: Very_Mild_Demented (78.26% confidence)
+475.jpg: Very_Mild_Demented (99.67% confidence)
+811.jpg: Very_Mild_Demented (79.43% confidence)
+487.jpg: Non_Demented (60.51% confidence)
+25.jpg: Very_Mild_Demented (89.88% confidence)
+55.jpg: Very_Mild_Demented (99.25% confidence)
+24.jpg: Very_Mild_Demented (47.83% confidence)
+715.jpg: Very_Mild_Demented (60.23% confidence)
+1153.jpg: Very_Mild_Demented (94.75% confidence)
+1022.jpg: Very_Mild_Demented (99.60% confidence)
+388.jpg: Very_Mild_Demented (98.28% confidence)
+965.jpg: Very_Mild_Demented (95.89% confidence)
+424.jpg: Very_Mild_Demented (98.51% confidence)
+682.jpg: Very_Mild_Demented (96.80% confidence)
+741.jpg: Very_Mild_Demented (99.42% confidence)
+145.jpg: Very_Mild_Demented (84.13% confidence)
+649.jpg: Very_Mild_Demented (95.50% confidence)
+47.jpg: Very_Mild_Demented (97.48% confidence)
+601.jpg: Very_Mild_Demented (99.70% confidence)
+1158.jpg: Very_Mild_Demented (99.62% confidence)
+1209.jpg: Very_Mild_Demented (94.78% confidence)
+1193.jpg: Very_Mild_Demented (97.20% confidence)
+71.jpg: Very_Mild_Demented (99.34% confidence)
+516.jpg: Very_Mild_Demented (87.71% confidence)
+1131.jpg: Very_Mild_Demented (99.99% confidence)
+879.jpg: Very_Mild_Demented (97.70% confidence)
+553.jpg: Very_Mild_Demented (99.69% confidence)
+873.jpg: Very_Mild_Demented (80.48% confidence)
+1086.jpg: Very_Mild_Demented (89.75% confidence)
+1003.jpg: Non_Demented (98.67% confidence)
+1256.jpg: Very_Mild_Demented (99.49% confidence)
+787.jpg: Very_Mild_Demented (99.96% confidence)
+1046.jpg: Very_Mild_Demented (99.79% confidence)
+1010.jpg: Very_Mild_Demented (98.70% confidence)
+634.jpg: Very_Mild_Demented (99.11% confidence)
+443.jpg: Very_Mild_Demented (96.57% confidence)
+376.jpg: Very_Mild_Demented (99.89% confidence)
+436.jpg: Non_Demented (52.39% confidence)
+865.jpg: Very_Mild_Demented (98.48% confidence)
+79.jpg: Very_Mild_Demented (97.47% confidence)
+378.jpg: Very_Mild_Demented (94.72% confidence)
+252.jpg: Very_Mild_Demented (99.67% confidence)
+1194.jpg: Very_Mild_Demented (99.67% confidence)
+403.jpg: Very_Mild_Demented (97.89% confidence)
+206.jpg: Very_Mild_Demented (99.01% confidence)
+597.jpg: Very_Mild_Demented (98.45% confidence)
+744.jpg: Very_Mild_Demented (97.16% confidence)
+46.jpg: Very_Mild_Demented (78.86% confidence)
+1175.jpg: Very_Mild_Demented (76.20% confidence)
+810.jpg: Very_Mild_Demented (74.49% confidence)
+239.jpg: Very_Mild_Demented (97.38% confidence)
+910.jpg: Non_Demented (52.84% confidence)
+3.jpg: Very_Mild_Demented (99.48% confidence)
+393.jpg: Very_Mild_Demented (99.56% confidence)
+932.jpg: Very_Mild_Demented (75.64% confidence)
+635.jpg: Very_Mild_Demented (98.78% confidence)
+1038.jpg: Very_Mild_Demented (49.77% confidence)
+860.jpg: Very_Mild_Demented (99.98% confidence)
+126.jpg: Very_Mild_Demented (98.08% confidence)
+402.jpg: Very_Mild_Demented (99.89% confidence)
+0.jpg: Very_Mild_Demented (81.02% confidence)
+119.jpg: Very_Mild_Demented (93.58% confidence)
+111.jpg: Very_Mild_Demented (98.63% confidence)
+17.jpg: Very_Mild_Demented (99.83% confidence)
+605.jpg: Very_Mild_Demented (72.75% confidence)
+1006.jpg: Mild_Demented (58.81% confidence)
+813.jpg: Very_Mild_Demented (95.10% confidence)
+386.jpg: Very_Mild_Demented (97.12% confidence)
+996.jpg: Very_Mild_Demented (92.54% confidence)
+1187.jpg: Very_Mild_Demented (95.78% confidence)
+187.jpg: Very_Mild_Demented (99.65% confidence)
+1204.jpg: Very_Mild_Demented (57.52% confidence)
+550.jpg: Very_Mild_Demented (59.89% confidence)
+738.jpg: Very_Mild_Demented (98.56% confidence)
+1206.jpg: Very_Mild_Demented (98.65% confidence)
+973.jpg: Very_Mild_Demented (96.05% confidence)
+545.jpg: Very_Mild_Demented (99.72% confidence)
+451.jpg: Very_Mild_Demented (99.68% confidence)
+743.jpg: Non_Demented (98.35% confidence)
+1279.jpg: Mild_Demented (67.31% confidence)
+1111.jpg: Very_Mild_Demented (62.93% confidence)
+979.jpg: Very_Mild_Demented (99.82% confidence)
+1116.jpg: Very_Mild_Demented (98.60% confidence)
+897.jpg: Very_Mild_Demented (59.51% confidence)
+1015.jpg: Very_Mild_Demented (95.99% confidence)
+391.jpg: Non_Demented (73.26% confidence)
+236.jpg: Very_Mild_Demented (45.96% confidence)
+680.jpg: Non_Demented (89.72% confidence)
+954.jpg: Very_Mild_Demented (96.51% confidence)
+397.jpg: Non_Demented (86.12% confidence)
+782.jpg: Non_Demented (93.68% confidence)
+61.jpg: Very_Mild_Demented (99.40% confidence)
+1097.jpg: Very_Mild_Demented (69.27% confidence)
+684.jpg: Very_Mild_Demented (63.43% confidence)
+1085.jpg: Very_Mild_Demented (72.76% confidence)
+249.jpg: Very_Mild_Demented (79.30% confidence)
+94.jpg: Very_Mild_Demented (99.33% confidence)
+102.jpg: Non_Demented (75.36% confidence)
+66.jpg: Very_Mild_Demented (74.75% confidence)
+884.jpg: Very_Mild_Demented (53.51% confidence)
+1099.jpg: Very_Mild_Demented (95.63% confidence)
+1052.jpg: Very_Mild_Demented (71.46% confidence)
+1139.jpg: Very_Mild_Demented (94.50% confidence)
+1031.jpg: Very_Mild_Demented (99.85% confidence)
+1024.jpg: Very_Mild_Demented (64.99% confidence)
+775.jpg: Very_Mild_Demented (86.81% confidence)
+988.jpg: Non_Demented (87.35% confidence)
+100.jpg: Very_Mild_Demented (92.14% confidence)
+1082.jpg: Very_Mild_Demented (97.28% confidence)
+494.jpg: Very_Mild_Demented (97.48% confidence)
+627.jpg: Very_Mild_Demented (99.27% confidence)
+760.jpg: Very_Mild_Demented (90.06% confidence)
+251.jpg: Very_Mild_Demented (99.84% confidence)
+193.jpg: Very_Mild_Demented (93.78% confidence)
+1157.jpg: Non_Demented (69.90% confidence)
+916.jpg: Very_Mild_Demented (76.03% confidence)
+9.jpg: Very_Mild_Demented (99.52% confidence)
+464.jpg: Very_Mild_Demented (99.40% confidence)
+13.jpg: Non_Demented (96.31% confidence)
+535.jpg: Very_Mild_Demented (99.57% confidence)
+1120.jpg: Very_Mild_Demented (95.24% confidence)
+771.jpg: Very_Mild_Demented (83.98% confidence)
+347.jpg: Very_Mild_Demented (99.65% confidence)
+411.jpg: Very_Mild_Demented (98.46% confidence)
+1066.jpg: Very_Mild_Demented (99.89% confidence)
+596.jpg: Very_Mild_Demented (82.16% confidence)
+267.jpg: Very_Mild_Demented (97.79% confidence)
+412.jpg: Very_Mild_Demented (82.10% confidence)
+1180.jpg: Very_Mild_Demented (77.33% confidence)
+51.jpg: Very_Mild_Demented (87.76% confidence)
+445.jpg: Very_Mild_Demented (94.99% confidence)
+360.jpg: Very_Mild_Demented (87.63% confidence)
+331.jpg: Non_Demented (84.60% confidence)
+548.jpg: Very_Mild_Demented (84.82% confidence)
+128.jpg: Very_Mild_Demented (50.38% confidence)
+1040.jpg: Very_Mild_Demented (99.43% confidence)
+472.jpg: Non_Demented (83.21% confidence)
+413.jpg: Non_Demented (65.43% confidence)
+1248.jpg: Very_Mild_Demented (90.32% confidence)
+585.jpg: Very_Mild_Demented (99.90% confidence)
+15.jpg: Very_Mild_Demented (99.56% confidence)
+161.jpg: Very_Mild_Demented (99.88% confidence)
+987.jpg: Very_Mild_Demented (73.14% confidence)
+540.jpg: Mild_Demented (46.03% confidence)
+500.jpg: Very_Mild_Demented (98.88% confidence)
+991.jpg: Very_Mild_Demented (95.00% confidence)
+522.jpg: Very_Mild_Demented (93.59% confidence)
+84.jpg: Very_Mild_Demented (87.02% confidence)
+1061.jpg: Very_Mild_Demented (99.64% confidence)
+1112.jpg: Very_Mild_Demented (98.77% confidence)
+520.jpg: Very_Mild_Demented (97.81% confidence)
+271.jpg: Very_Mild_Demented (99.60% confidence)
+201.jpg: Very_Mild_Demented (99.84% confidence)
+364.jpg: Very_Mild_Demented (99.41% confidence)
+1093.jpg: Very_Mild_Demented (98.19% confidence)
+624.jpg: Very_Mild_Demented (97.85% confidence)
+170.jpg: Very_Mild_Demented (93.04% confidence)
+686.jpg: Very_Mild_Demented (72.36% confidence)
+117.jpg: Very_Mild_Demented (99.93% confidence)
+234.jpg: Non_Demented (54.76% confidence)
+1202.jpg: Very_Mild_Demented (99.95% confidence)
+153.jpg: Non_Demented (63.23% confidence)
+1060.jpg: Very_Mild_Demented (95.38% confidence)
+1103.jpg: Very_Mild_Demented (94.87% confidence)
+1233.jpg: Non_Demented (84.81% confidence)
+1200.jpg: Very_Mild_Demented (99.87% confidence)
+254.jpg: Very_Mild_Demented (99.94% confidence)
+455.jpg: Very_Mild_Demented (92.88% confidence)
+62.jpg: Very_Mild_Demented (99.28% confidence)
+11.jpg: Mild_Demented (99.33% confidence)
+198.jpg: Very_Mild_Demented (97.15% confidence)
+197.jpg: Very_Mild_Demented (83.72% confidence)
+1196.jpg: Non_Demented (65.16% confidence)
+286.jpg: Very_Mild_Demented (99.37% confidence)
+116.jpg: Very_Mild_Demented (74.98% confidence)
+329.jpg: Very_Mild_Demented (97.94% confidence)
+908.jpg: Very_Mild_Demented (98.92% confidence)
+1164.jpg: Very_Mild_Demented (82.51% confidence)
+700.jpg: Very_Mild_Demented (98.79% confidence)
+134.jpg: Very_Mild_Demented (88.31% confidence)
+568.jpg: Very_Mild_Demented (56.64% confidence)
+574.jpg: Very_Mild_Demented (99.92% confidence)
+365.jpg: Very_Mild_Demented (57.66% confidence)
+946.jpg: Very_Mild_Demented (94.62% confidence)
+837.jpg: Non_Demented (58.85% confidence)
+200.jpg: Non_Demented (77.43% confidence)
+316.jpg: Very_Mild_Demented (97.87% confidence)
+966.jpg: Very_Mild_Demented (56.15% confidence)
+774.jpg: Very_Mild_Demented (90.49% confidence)
+233.jpg: Very_Mild_Demented (99.84% confidence)
+1090.jpg: Very_Mild_Demented (95.38% confidence)
+41.jpg: Very_Mild_Demented (98.69% confidence)
+99.jpg: Very_Mild_Demented (95.57% confidence)
+549.jpg: Very_Mild_Demented (70.48% confidence)
+1231.jpg: Very_Mild_Demented (99.39% confidence)
+219.jpg: Very_Mild_Demented (99.73% confidence)
+235.jpg: Very_Mild_Demented (96.39% confidence)
+118.jpg: Very_Mild_Demented (99.45% confidence)
+147.jpg: Very_Mild_Demented (99.88% confidence)
+526.jpg: Very_Mild_Demented (53.40% confidence)
+576.jpg: Non_Demented (67.41% confidence)
+1243.jpg: Very_Mild_Demented (99.94% confidence)
+227.jpg: Very_Mild_Demented (87.42% confidence)
+1184.jpg: Very_Mild_Demented (86.48% confidence)
+320.jpg: Very_Mild_Demented (99.14% confidence)
+1030.jpg: Very_Mild_Demented (80.63% confidence)
+108.jpg: Very_Mild_Demented (66.75% confidence)
+885.jpg: Mild_Demented (99.48% confidence)
+672.jpg: Very_Mild_Demented (56.86% confidence)
+1001.jpg: Very_Mild_Demented (99.00% confidence)
+862.jpg: Very_Mild_Demented (78.58% confidence)
+191.jpg: Very_Mild_Demented (82.75% confidence)
+696.jpg: Very_Mild_Demented (94.97% confidence)
+1163.jpg: Very_Mild_Demented (99.98% confidence)
+1277.jpg: Very_Mild_Demented (68.69% confidence)
+874.jpg: Very_Mild_Demented (99.65% confidence)
+896.jpg: Very_Mild_Demented (95.74% confidence)
+1199.jpg: Very_Mild_Demented (98.21% confidence)
+22.jpg: Very_Mild_Demented (65.37% confidence)
+248.jpg: Very_Mild_Demented (99.85% confidence)
+473.jpg: Very_Mild_Demented (98.40% confidence)
+654.jpg: Very_Mild_Demented (99.51% confidence)
+373.jpg: Very_Mild_Demented (71.05% confidence)
+309.jpg: Very_Mild_Demented (76.87% confidence)
+1108.jpg: Very_Mild_Demented (99.74% confidence)
+280.jpg: Very_Mild_Demented (63.72% confidence)
+350.jpg: Very_Mild_Demented (98.93% confidence)
+253.jpg: Very_Mild_Demented (99.61% confidence)
+582.jpg: Very_Mild_Demented (99.56% confidence)
+828.jpg: Very_Mild_Demented (99.99% confidence)
+1192.jpg: Very_Mild_Demented (58.75% confidence)
+1154.jpg: Non_Demented (71.52% confidence)
+703.jpg: Very_Mild_Demented (93.19% confidence)
+644.jpg: Very_Mild_Demented (80.73% confidence)
+434.jpg: Very_Mild_Demented (98.60% confidence)
+442.jpg: Non_Demented (81.53% confidence)
+167.jpg: Very_Mild_Demented (93.03% confidence)
+611.jpg: Very_Mild_Demented (97.09% confidence)
+918.jpg: Very_Mild_Demented (97.65% confidence)
+712.jpg: Very_Mild_Demented (90.54% confidence)
+625.jpg: Very_Mild_Demented (84.77% confidence)
+154.jpg: Very_Mild_Demented (99.46% confidence)
+210.jpg: Very_Mild_Demented (99.91% confidence)
+798.jpg: Very_Mild_Demented (99.74% confidence)
+1257.jpg: Very_Mild_Demented (98.81% confidence)
+1026.jpg: Very_Mild_Demented (89.09% confidence)
+718.jpg: Very_Mild_Demented (94.50% confidence)
+1104.jpg: Very_Mild_Demented (86.64% confidence)
+1186.jpg: Very_Mild_Demented (66.95% confidence)
+902.jpg: Very_Mild_Demented (99.95% confidence)
+398.jpg: Very_Mild_Demented (99.85% confidence)
+5.jpg: Very_Mild_Demented (99.18% confidence)
+399.jpg: Very_Mild_Demented (99.67% confidence)
+266.jpg: Very_Mild_Demented (99.86% confidence)
+474.jpg: Non_Demented (95.98% confidence)
+1122.jpg: Very_Mild_Demented (99.25% confidence)
+778.jpg: Very_Mild_Demented (88.70% confidence)
+299.jpg: Very_Mild_Demented (96.22% confidence)
+570.jpg: Very_Mild_Demented (98.19% confidence)
+934.jpg: Very_Mild_Demented (88.71% confidence)
+324.jpg: Very_Mild_Demented (99.49% confidence)
+880.jpg: Very_Mild_Demented (99.97% confidence)
+1274.jpg: Very_Mild_Demented (99.70% confidence)
+486.jpg: Very_Mild_Demented (98.70% confidence)
+28.jpg: Very_Mild_Demented (99.77% confidence)
+292.jpg: Very_Mild_Demented (95.76% confidence)
+1230.jpg: Very_Mild_Demented (79.35% confidence)
+764.jpg: Very_Mild_Demented (98.29% confidence)
+920.jpg: Very_Mild_Demented (98.29% confidence)
+40.jpg: Non_Demented (53.81% confidence)
+89.jpg: Very_Mild_Demented (91.25% confidence)
+273.jpg: Very_Mild_Demented (91.14% confidence)
+78.jpg: Very_Mild_Demented (70.92% confidence)
+1020.jpg: Very_Mild_Demented (99.82% confidence)
+998.jpg: Very_Mild_Demented (99.97% confidence)
+
+Prediction Summary:
+Very_Mild_Demented: 404
+Mild_Demented: 7
+Non_Demented: 48
+----------------------------------------------------------
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import confusion_matrix, classification_report, ConfusionMatrixDisplay
+
+# ---------- EVALUATE ON TEST SET ----------
+def evaluate_on_test(loader):
+    model.eval()
+    all_labels = []
+    all_preds = []
+
+    with torch.no_grad():
+        for images, labels in loader:
+            images, labels = images.to(DEVICE), labels.to(DEVICE)
+            outputs = model(images)
+            preds = outputs.argmax(dim=1)
+
+            all_labels.extend(labels.cpu().numpy())
+            all_preds.extend(preds.cpu().numpy())
+
+    return np.array(all_labels), np.array(all_preds)
+
+# Run evaluation
+true_labels, pred_labels = evaluate_on_test(test_loader)
+
+# ---------- CLASSIFICATION REPORT ----------
+print("📊 Classification Report:")
+print(classification_report(true_labels, pred_labels, target_names=class_names))
+
+# ---------- CONFUSION MATRIX ----------
+cm = confusion_matrix(true_labels, pred_labels)
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+
+plt.figure(figsize=(6,6))
+disp.plot(cmap="Blues", values_format="d")
+plt.title("Confusion Matrix - Alzheimer’s MRI (CoAtNet)")
+plt.show()
+---------------------------------------------
+📊 Classification Report:
+                    precision    recall  f1-score   support
+
+     Mild_Demented       0.88      0.74      0.81       172
+ Moderate_Demented       0.60      0.40      0.48        15
+      Non_Demented       0.92      0.95      0.93       634
+Very_Mild_Demented       0.87      0.88      0.87       459
+
+          accuracy                           0.89      1280
+         macro avg       0.82      0.74      0.77      1280
+      weighted avg       0.89      0.89      0.89      1280
+-------------------------------------------------------
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import (
+    confusion_matrix, classification_report, ConfusionMatrixDisplay,
+    roc_curve, auc, precision_recall_fscore_support
+)
+
+# ---------- EVALUATE ON TEST SET ----------
+def evaluate_on_test_probs(loader):
+    model.eval()
+    all_labels = []
+    all_preds = []
+    all_probs = []
+
+    with torch.no_grad():
+        for images, labels in loader:
+            images, labels = images.to(DEVICE), labels.to(DEVICE)
+            outputs = model(images)
+            probs = torch.softmax(outputs, dim=1)
+
+            preds = probs.argmax(dim=1)
+
+            all_labels.extend(labels.cpu().numpy())
+            all_preds.extend(preds.cpu().numpy())
+            all_probs.extend(probs.cpu().numpy())
+
+    return np.array(all_labels), np.array(all_preds), np.array(all_probs)
+
+# Run evaluation
+true_labels, pred_labels, pred_probs = evaluate_on_test_probs(test_loader)
+
+# ---------- CLASSIFICATION REPORT ----------
+print("📊 Classification Report:")
+print(classification_report(true_labels, pred_labels, target_names=class_names))
+
+# ---------- CONFUSION MATRIX ----------
+cm = confusion_matrix(true_labels, pred_labels)
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+
+plt.figure(figsize=(6,6))
+disp.plot(cmap="Blues", values_format="d")
+plt.title("Confusion Matrix - Alzheimer’s MRI (CoAtNet)")
+plt.show()
+
+# ---------- PRECISION, RECALL, F1 ----------
+prec, rec, f1, _ = precision_recall_fscore_support(true_labels, pred_labels, average="weighted")
+print(f"Precision: {prec:.4f}, Recall: {rec:.4f}, F1-score: {f1:.4f}")
+
+# ---------- ROC CURVE & AUC ----------
+if len(class_names) == 2:  # binary classification (Alzheimer vs Non-Alzheimer)
+    fpr, tpr, _ = roc_curve(true_labels, pred_probs[:, 1])  # prob for class 1
+    roc_auc = auc(fpr, tpr)
+
+    plt.figure(figsize=(6,6))
+    plt.plot(fpr, tpr, color="darkorange", lw=2, label=f"ROC curve (AUC = {roc_auc:.2f})")
+    plt.plot([0, 1], [0, 1], color="navy", lw=2, linestyle="--")
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title("ROC Curve - Alzheimer’s MRI (CoAtNet)")
+    plt.legend(loc="lower right")
+    plt.show()
+---------------------------------------
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import (
+    confusion_matrix, classification_report, ConfusionMatrixDisplay,
+    roc_curve, auc, precision_recall_fscore_support
+)
+
+# ---------- EVALUATE ON TEST SET ----------
+def evaluate_on_test_probs(loader):
+    model.eval()
+    all_labels = []
+    all_preds = []
+    all_probs = []
+
+    with torch.no_grad():
+        for images, labels in loader:
+            images, labels = images.to(DEVICE), labels.to(DEVICE)
+            outputs = model(images)
+            probs = torch.softmax(outputs, dim=1)
+
+            preds = probs.argmax(dim=1)
+
+            all_labels.extend(labels.cpu().numpy())
+            all_preds.extend(preds.cpu().numpy())
+            all_probs.extend(probs.cpu().numpy())
+
+    return np.array(all_labels), np.array(all_preds), np.array(all_probs)
+
+# Run evaluation
+true_labels, pred_labels, pred_probs = evaluate_on_test_probs(test_loader)
+
+# ---------- CLASSIFICATION REPORT ----------
+print("📊 Classification Report:")
+print(classification_report(true_labels, pred_labels, target_names=class_names))
+
+# ---------- CONFUSION MATRIX ----------
+cm = confusion_matrix(true_labels, pred_labels)
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+
+plt.figure(figsize=(6,6))
+disp.plot(cmap="Blues", values_format="d")
+plt.title("Confusion Matrix - Alzheimer’s MRI (CoAtNet)")
+plt.show()
+
+# ---------- PRECISION, RECALL, F1 ----------
+prec, rec, f1, _ = precision_recall_fscore_support(true_labels, pred_labels, average="weighted")
+print(f"Precision: {prec:.4f}, Recall: {rec:.4f}, F1-score: {f1:.4f}")
+
+# ---------- ROC CURVE & AUC ----------
+if len(class_names) == 2:  # binary classification (Alzheimer vs Non-Alzheimer)
+    fpr, tpr, _ = roc_curve(true_labels, pred_probs[:, 1])  # prob for class 1
+    roc_auc = auc(fpr, tpr)
+
+    plt.figure(figsize=(6,6))
+    plt.plot(fpr, tpr, color="darkorange", lw=2, label=f"ROC curve (AUC = {roc_auc:.2f})")
+    plt.plot([0, 1], [0, 1], color="navy", lw=2, linestyle="--")
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title("ROC Curve - Alzheimer’s MRI (CoAtNet)")
+    plt.legend(loc="lower right")
+    plt.show()
+---------------------------------------------------
+ Classification Report:
+                    precision    recall  f1-score   support
+
+     Mild_Demented       0.88      0.74      0.81       172
+ Moderate_Demented       0.60      0.40      0.48        15
+      Non_Demented       0.92      0.95      0.93       634
+Very_Mild_Demented       0.87      0.88      0.87       459
+
+          accuracy                           0.89      1280
+         macro avg       0.82      0.74      0.77      1280
+      weighted avg       0.89      0.89      0.89      1280
+-----------------------
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import (
+    confusion_matrix, classification_report, ConfusionMatrixDisplay,
+    roc_curve, auc, precision_recall_fscore_support
+)
+from sklearn.preprocessing import label_binarize
+
+# ---------- EVALUATE ON TEST SET ----------
+def evaluate_on_test_probs(loader):
+    model.eval()
+    all_labels = []
+    all_preds = []
+    all_probs = []
+
+    with torch.no_grad():
+        for images, labels in loader:
+            images, labels = images.to(DEVICE), labels.to(DEVICE)
+            outputs = model(images)
+            probs = torch.softmax(outputs, dim=1)
+
+            preds = probs.argmax(dim=1)
+
+            all_labels.extend(labels.cpu().numpy())
+            all_preds.extend(preds.cpu().numpy())
+            all_probs.extend(probs.cpu().numpy())
+
+    return np.array(all_labels), np.array(all_preds), np.array(all_probs)
+
+# Run evaluation
+true_labels, pred_labels, pred_probs = evaluate_on_test_probs(test_loader)
+
+# ---------- CLASSIFICATION REPORT ----------
+print("📊 Classification Report:")
+print(classification_report(true_labels, pred_labels, target_names=class_names))
+
+# ---------- CONFUSION MATRIX ----------
+cm = confusion_matrix(true_labels, pred_labels)
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+
+plt.figure(figsize=(6,6))
+disp.plot(cmap="Blues", values_format="d")
+plt.title("Confusion Matrix - Alzheimer’s MRI (CoAtNet)")
+plt.show()
+
+# ---------- PRECISION, RECALL, F1 ----------
+prec, rec, f1, _ = precision_recall_fscore_support(true_labels, pred_labels, average="weighted")
+print(f"Precision: {prec:.4f}, Recall: {rec:.4f}, F1-score: {f1:.4f}")
+
+# ---------- ROC CURVE & AUC ----------
+n_classes = len(class_names)
+
+if n_classes == 2:  # Binary
+    fpr, tpr, _ = roc_curve(true_labels, pred_probs[:, 1])  # prob for class 1
+    roc_auc = auc(fpr, tpr)
+
+    plt.figure(figsize=(6,6))
+    plt.plot(fpr, tpr, color="darkorange", lw=2, label=f"ROC curve (AUC = {roc_auc:.2f})")
+    plt.plot([0, 1], [0, 1], color="navy", lw=2, linestyle="--")
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title("ROC Curve - Alzheimer’s MRI (CoAtNet)")
+    plt.legend(loc="lower right")
+    plt.show()
+
+else:  # Multi-class (One-vs-Rest)
+    # Binarize labels for one-vs-rest ROC
+    true_binarized = label_binarize(true_labels, classes=np.arange(n_classes))
+
+    plt.figure(figsize=(7,7))
+    for i in range(n_classes):
+        fpr, tpr, _ = roc_curve(true_binarized[:, i], pred_probs[:, i])
+        roc_auc = auc(fpr, tpr)
+        plt.plot(fpr, tpr, lw=2, label=f"{class_names[i]} (AUC = {roc_auc:.2f})")
+
+    plt.plot([0, 1], [0, 1], "k--", lw=2)
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title("Multi-class ROC Curve - Alzheimer’s MRI (CoAtNet)")
+    plt.legend(loc="lower right")
+    plt.show()
+------------------------------------
+import gradio as gr
+import torch
+from torchvision import transforms
+from PIL import Image
+
+# ---------- Load Checkpoint ----------
+ckpt_path = "/content/checkpoints/best_coatnet_0_rw_224_epoch19_acc0.8914.pth"
+checkpoint = torch.load(ckpt_path, map_location="cpu")
+
+model.load_state_dict(checkpoint["model_state"])
+model.eval()
+class_names = checkpoint["classes"]
+
+# ---------- Transform ----------
+IMG_SIZE = 224
+transform = transforms.Compose([
+    transforms.Resize(int(IMG_SIZE*1.14)),
+    transforms.CenterCrop(IMG_SIZE),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+])
+
+# ---------- Prediction Function ----------
+def predict_alzheimer(img):
+    img = img.convert("RGB")
+    img_t = transform(img).unsqueeze(0)
+
+    with torch.no_grad():
+        outputs = model(img_t)
+        probs = torch.softmax(outputs, dim=1)[0]
+
+    pred_idx = torch.argmax(probs).item()
+    pred_class = class_names[pred_idx]
+    confidence = probs[pred_idx].item()
+
+    # return prediction + confidences for all classes
+    return {class_names[i]: float(probs[i]) for i in range(len(class_names))}
+
+# ---------- Gradio Interface ----------
+interface = gr.Interface(
+    fn=predict_alzheimer,
+    inputs=gr.Image(type="pil", label="Upload MRI Scan"),
+    outputs=gr.Label(num_top_classes=4, label="Prediction (Alzheimer’s Stage)"),
+    title="🧠 Alzheimer’s MRI Prediction (CoAtNet)",
+    description="Upload an MRI scan to predict Alzheimer's disease stage (Mild, Moderate, Very Mild, Non-Demented)."
+)
+
+interface.launch(share=True)  # share=True gives a public link
+-------------------------------
+Colab notebook detected. To show errors in colab notebook, set debug=True in launch()
+* Running on public URL: https://3bc04315956f069384.gradio.live
+
+This share link expires in 1 week. For free permanent hosting and GPU upgrades, run `gradio deploy` from the terminal in the working directory to deploy to Hugging Face Spaces (https://huggingface.co/spaces)
